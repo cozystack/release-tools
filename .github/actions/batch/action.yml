@@ -1,0 +1,102 @@
+name: Backport batch
+description: >-
+  Builds the backport batch of cozystack/cozystack for each line
+  `backport-batch lines` names, with the cozystack-ci App's token.
+
+# Builds the backport batch for each line `backport-batch lines` names, the
+# newest released lines and any line in its rc window, newest line first, as
+# cozystack/cozystack docs/release/backports.md describes. The steps live in
+# hack/backport-batch-scheduled.sh, which a maintainer can also run by hand.
+#
+# cozystack/cozystack runs this action from its scheduled workflow, pinned to a
+# commit of this repository. The runner downloads this repository at that
+# commit, and backport-batch is built from it, so the pin is the one version of
+# the tool. api-gate, which rule 4 asks, is built from the cozystack checkout.
+#
+# The caller mints the cozystack-ci App's token for cozystack/cozystack alone,
+# with Contents and Pull requests write, and passes the token, never the App's
+# key, so this action holds no more than the batch uses. The token has no
+# workflows permission, so an original that changes .github/workflows/ waits
+# on the batch for a maintainer (--no-workflow-files). Its pushes, unlike
+# GITHUB_TOKEN's, start CI on the batch pull request. It lives an hour from its
+# mint, and the calling job ends well before that.
+#
+# A batch open since the previous run, deferred conflicts and originals that
+# change workflows wait for a maintainer: the batch's comment lists them. A
+# failed batch CI waits too, and shows on the batch pull request's checks.
+
+inputs:
+  token:
+    description: The cozystack-ci App's installation token for cozystack/cozystack, with Contents and Pull requests write.
+    required: true
+  app-slug:
+    description: The App's slug; the batch writes as <app-slug>[bot].
+    required: true
+  alert-team:
+    description: The team or person the batch's comment mentions, org/team or a login; nobody when empty.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Require the App's token
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+        APP_SLUG: ${{ inputs.app-slug }}
+      run: |
+        if [ -z "$TOKEN" ] || [ -z "$APP_SLUG" ]; then
+          echo "::error::token or app-slug is empty. The batch pushes and opens pull requests with the cozystack-ci App's token only."
+          exit 1
+        fi
+
+    - name: Check out the repository the batch is for
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Set up Go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: ${{ github.action_path }}/../../../go.mod
+        cache: false
+
+    - name: Build backport-batch
+      shell: bash
+      env:
+        GOPROXY: "https://proxy.golang.org|direct"
+      run: go -C "$GITHUB_ACTION_PATH/../../.." build -o "$RUNNER_TEMP/backport-batch" ./cmd/backport-batch
+
+    # Built before the batch switches the checkout to a batch branch, so it is
+    # the gate of the branch the run started on, main on schedule.
+    - name: Build api-gate
+      shell: bash
+      env:
+        GOPROXY: "https://proxy.golang.org|direct"
+      run: go build -o "$RUNNER_TEMP/api-gate" ./cmd/api-gate
+
+    # git pushes through gh, which reads the token from the environment of each
+    # call, so the token is never written into the checkout.
+    - name: Use the App's bot as git identity and credential
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        APP_SLUG: ${{ inputs.app-slug }}
+      run: |
+        gh auth setup-git
+        id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+        git config --global user.name "${APP_SLUG}[bot]"
+        git config --global user.email "${id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+    - name: Run the batch
+      shell: bash
+      env:
+        BACKPORT_BATCH: ${{ runner.temp }}/backport-batch
+        BACKPORT_BATCH_API_GATE: ${{ runner.temp }}/api-gate
+        BACKPORT_BATCH_TOKEN: ${{ inputs.token }}
+        BACKPORT_BATCH_BOT: ${{ inputs.app-slug }}[bot]
+        BACKPORT_ALERT_TEAM: ${{ inputs.alert-team }}
+        GOPROXY: "https://proxy.golang.org|direct"
+      run: '"$GITHUB_ACTION_PATH/../../../hack/backport-batch-scheduled.sh" --no-workflow-files'

@@ -1,0 +1,58 @@
+name: Backport batch shape
+description: >-
+  Holds every original on a backport batch pull request of cozystack/cozystack
+  to the shape backport-batch gives it.
+
+# `backport-batch verify` on a batch pull request. cozystack/cozystack runs this
+# action from a pull_request_target job, pinned to a commit of this repository,
+# for a branch of its own named backport-batch/<line>-<date> against a release-*
+# line. The runner downloads this repository at that commit, and backport-batch
+# is built from it.
+#
+# Nothing from the pull request is checked out or run: the caller's main is
+# checked out, the batch head is fetched into it as data and read with git, and
+# no `${{ }}` expression reaches the shell. The calling job needs contents: read
+# and nothing more.
+
+inputs:
+  line:
+    description: The release line the batch targets, the pull request's base ref.
+    required: true
+  head-sha:
+    description: The batch pull request's head commit.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check out main
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: main
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Set up Go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: ${{ github.action_path }}/../../../go.mod
+        cache: false
+
+    - name: Build backport-batch
+      shell: bash
+      env:
+        GOPROXY: "https://proxy.golang.org|direct"
+      run: go -C "$GITHUB_ACTION_PATH/../../.." build -o "$RUNNER_TEMP/backport-batch" ./cmd/backport-batch
+
+    - name: Fetch the batch head as data
+      shell: bash
+      env:
+        HEAD_SHA: ${{ inputs.head-sha }}
+      run: git fetch --no-tags --quiet origin "$HEAD_SHA"
+
+    - name: Verify every original on the batch
+      shell: bash
+      env:
+        LINE: ${{ inputs.line }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+      run: '"$RUNNER_TEMP/backport-batch" verify --line "$LINE" --head "$HEAD_SHA"'

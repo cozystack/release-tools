@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# The scheduled backport batch (docs/release/backports.md): for each line the
-# batch runs for, newest first, continue the open batch pull request or open
-# one, check the line, and report what waits on the batch. This is what
-# .github/workflows/backport-batch.yaml runs; a maintainer can run it by hand
-# from a clean worktree of the repository.
+# The scheduled backport batch (cozystack/cozystack docs/release/backports.md):
+# for each line the batch runs for, newest first, continue the open batch pull
+# request or open one, check the line, and report what waits on the batch. This
+# is what .github/workflows/batch.yaml runs, in a checkout of cozystack; a
+# maintainer can run it by hand from a clean worktree of cozystack, where it
+# works on the worktree it is run from, not on the repository it lives in.
 #
 # Usage: backport-batch-scheduled.sh [--dry-run] [--no-workflow-files]
 #
@@ -21,7 +22,11 @@
 # token that may not push such a commit, as the workflow's is.
 #
 # Environment:
-#   BACKPORT_BATCH        the backport-batch binary (default: built from this tree)
+#   BACKPORT_BATCH        the backport-batch binary (default: backport-batch on
+#                         PATH)
+#   BACKPORT_BATCH_API_GATE
+#                         cozystack's api-gate, which rule 4 asks (default:
+#                         api-gate on PATH, else built from the worktree)
 #   BACKPORT_BATCH_TOKEN  the token the batch pushes, opens and comments with
 #   BACKPORT_BATCH_BOT    the bot the scheduled batch writes as, <app>[bot],
 #                         whose batch pull request and comment are trusted;
@@ -70,13 +75,16 @@ fi
 top=$(git rev-parse --show-toplevel) || die "not in a worktree of the repository"
 cd "$top"
 out=$(mktemp -d)
-bin=${BACKPORT_BATCH:-}
-if [ -z "$bin" ]; then
-  # Built before the first run switches this tree to a batch branch, whose
-  # line may not have the tool at all.
-  bin="$out/backport-batch"
-  go build -o "$bin" ./cmd/backport-batch
+bin=${BACKPORT_BATCH:-$(command -v backport-batch || true)}
+[ -n "$bin" ] || die "set BACKPORT_BATCH to a backport-batch binary, or put backport-batch on PATH"
+gate=${BACKPORT_BATCH_API_GATE:-$(command -v api-gate || true)}
+if [ -z "$gate" ]; then
+  # Built before the first run switches this tree to a batch branch, so it is
+  # the gate of the branch checked out now, which should be main.
+  gate="$out/api-gate"
+  go build -o "$gate" ./cmd/api-gate || die "cannot build api-gate in $top; set BACKPORT_BATCH_API_GATE"
 fi
+export BACKPORT_BATCH_API_GATE="$gate"
 
 report() {
   echo "$1"
