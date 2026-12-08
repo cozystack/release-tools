@@ -9,9 +9,10 @@ A patch release includes bugfixes for code that shipped in the corresponding min
 ```bash
 # Exits 1 and prints the URLs while a pull request the rules take is not on
 # the line, including one only on the open batch PR, which the cut would not
-# carry; see cmd/backport-batch/README.md.
-go build ./cmd/backport-batch
-./backport-batch check --line release-X.Y --cut
+# carry; see cmd/backport-batch/README.md. Run it in a cozystack worktree.
+GOBIN="$PWD" go install github.com/cozystack/release-tools/cmd/backport-batch@v0.2.0
+go build ./cmd/api-gate
+BACKPORT_BATCH_API_GATE="$PWD/api-gate" ./backport-batch check --line release-X.Y --cut
 ```
 
 [`backport-batch check`](../cmd/backport-batch/README.md) applies the rules to every pull request merged into `main` since the line branched, and looks for each one they take on the line and then on the open batch pull request: by picks whose `-x` lines name its merge commit or every commit of its own, by a pick that would change nothing, and, on commits from before the policy's batch-only day, by what their text says, such as `Backport of #N`. With `--cut` a change found only on the open batch pull request fails the check too, since a cut tags the line and would not carry it: merge the batch pull request first. A conflict the batch deferred, or an original deferred to the next batch, prints as a warning without failing the check, also once that batch merged or closed. An original that waits on the open batch for a maintainer fails the cut, and so does a unit on the open batch that carries only part of its original. An original parked because it builds on a change the line never gets, or would land only in part, prints as a note; one that waits on another original fails, warns or notes by what it waits on. A change that reached the line by hand counts like any other, by what reached the line.
