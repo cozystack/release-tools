@@ -17,9 +17,6 @@ limitations under the License.
 package main
 
 import (
-	"os"
-	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -148,65 +145,5 @@ func TestPolicyRef(t *testing.T) {
 	f.squash(9001, "docs: drop the page", "", map[string]string{policyPage: ""})
 	if code, _, stderr := f.exec(nil, "check", "--line", "release-1.1"); code != 2 || !strings.Contains(stderr, "reading the policy") {
 		t.Errorf("check without a policy page = %d (%s), want 2", code, stderr)
-	}
-}
-
-// The policy page and the code say the same thing: the start block parses as
-// the batch reads it, rule 2 names the types the code takes, the page names
-// the scopes the code keeps out, and both override labels.
-func TestPolicyPageMatchesCode(t *testing.T) {
-	data, err := os.ReadFile("../../" + policyPage)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page := string(data)
-	pol, err := parsePolicy(page)
-	if err != nil {
-		t.Fatalf("the page's policy block does not parse: %v", err)
-	}
-	if day, ok := pol.starts["release-1.6"]; !ok || day.Format(time.DateOnly) != "2026-10-26" {
-		t.Errorf("release-1.6 starts %v, want 2026-10-26", pol.starts["release-1.6"])
-	}
-	if day := pol.batchOnly.Format(time.DateOnly); day != "2026-10-26" {
-		t.Errorf("the batch-only day is %s, want 2026-10-26", day)
-	}
-	// The page says how many released lines the batch runs for, rather than
-	// leaving it to the default.
-	if !regexp.MustCompile("(?m)^"+releasedKey+":").MatchString(page) || pol.released != 2 {
-		t.Errorf("the page's block gives %d released lines, want 2 written out", pol.released)
-	}
-
-	rule2 := regexp.MustCompile(`(?m)^2\. Its title type is (.*)$`).FindStringSubmatch(page)
-	if rule2 == nil {
-		t.Fatal("the page has no rule 2")
-	}
-	var types []string
-	for _, m := range regexp.MustCompile("`([a-z]+)`").FindAllStringSubmatch(rule2[1], -1) {
-		types = append(types, m[1])
-	}
-	if !slices.Equal(types, takenTypes) {
-		t.Errorf("rule 2 on the page takes %v, the code %v", types, takenTypes)
-	}
-	never := regexp.MustCompile(`(?m)^### What waits for the next minor\n\n(.*)$`).FindStringSubmatch(page)
-	if never == nil {
-		t.Fatal("the page has no list of what never goes into a patch release")
-	}
-	for _, scope := range excludedScopes {
-		if !strings.Contains(never[1], "(scope `"+scope+"`)") {
-			t.Errorf("the page does not keep scope %s out", scope)
-		}
-	}
-	if scopes := regexp.MustCompile("scope `([a-z]+)`").FindAllStringSubmatch(never[1], -1); len(scopes) != len(excludedScopes) {
-		t.Errorf("the page keeps %d scopes out, the code %d", len(scopes), len(excludedScopes))
-	}
-	for i := 1; i <= 6; i++ {
-		if !regexp.MustCompile("(?m)^" + string(rune('0'+i)) + "\\. ").MatchString(page) {
-			t.Errorf("the page has no rule %d", i)
-		}
-	}
-	for _, label := range []string{labelInclude, labelSkip} {
-		if !strings.Contains(page, "`"+label+"`") {
-			t.Errorf("the page does not describe %s", label)
-		}
 	}
 }

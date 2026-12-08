@@ -37,8 +37,10 @@ import (
 
 const (
 	ourRepoURL = "https://github.com/" + upstreamRepo + "/"
+	// toolRepoURL is the repository backport-batch lives in.
+	toolRepoURL = "https://github.com/cozystack/release-tools/"
 	// tasksURL is where the instructions for the work a batch leaves live.
-	tasksURL = ourRepoURL + "blob/main/docs/release/backport-tasks/"
+	tasksURL = toolRepoURL + "blob/main/docs/backport-tasks/"
 )
 
 const (
