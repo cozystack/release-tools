@@ -1,6 +1,6 @@
 ## Backport tasks
 
-The [backport batch](../backports.md) is built by [`backport-batch`](../../../cmd/backport-batch/README.md), and two steps around it need a maintainer's judgement. Each is a task with fixed inputs, one allowed output and a check in code that the result passes before anything is pushed. Both wait on the batch pull request: the batch's comment lists the deferred conflicts, and a failed batch CI shows on its checks.
+The [backport batch](https://github.com/cozystack/cozystack/blob/main/docs/release/backports.md) is built by [`backport-batch`](../../cmd/backport-batch/README.md), and two steps around it need a maintainer's judgement. Each is a task with fixed inputs, one allowed output and a check in code that the result passes before anything is pushed. Both wait on the batch pull request: the batch's comment lists the deferred conflicts, and a failed batch CI shows on its checks.
 
 | Task | Input | Output | Check |
 |---|---|---|---|
