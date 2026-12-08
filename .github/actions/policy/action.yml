@@ -1,0 +1,43 @@
+name: Backport policy
+description: >-
+  Parses cozystack/cozystack's backport policy file the way backport-batch
+  reads it, so a change to the file fails before it merges.
+
+# cozystack/cozystack runs this action, pinned to a commit of this repository,
+# on every pull request that changes .github/backport-policy.yaml. The runner
+# downloads this repository at that commit, and backport-batch is built from
+# it, so the file is parsed by the same version of the tool the scheduled batch
+# runs. The pull request's checkout is only read as data; the calling job needs
+# contents: read and nothing more.
+
+inputs:
+  file:
+    description: The policy file, relative to the checkout.
+    required: false
+    default: .github/backport-policy.yaml
+
+runs:
+  using: composite
+  steps:
+    - name: Check out the pull request
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: ${{ github.action_path }}/../../../go.mod
+        cache: false
+
+    - name: Build backport-batch
+      shell: bash
+      env:
+        GOPROXY: "https://proxy.golang.org|direct"
+      run: go -C "$GITHUB_ACTION_PATH/../../.." build -o "$RUNNER_TEMP/backport-batch" ./cmd/backport-batch
+
+    - name: Parse the policy file
+      shell: bash
+      env:
+        POLICY_FILE: ${{ inputs.file }}
+      run: '"$RUNNER_TEMP/backport-batch" policy --file "$POLICY_FILE"'
