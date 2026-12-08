@@ -17,13 +17,15 @@ The [backport batch](https://github.com/cozystack/cozystack/blob/main/docs/relea
 
 ### Getting the tool
 
-Build it from `main`, in a clean worktree of this repository whose `origin` is this repository and with `gh` authenticated as someone who can push to the batch branch:
+Install it, and build cozystack's `api-gate` from `main`, in a clean worktree of cozystack/cozystack whose `origin` is that repository and with `gh` authenticated as someone who can push to the batch branch:
 
 ```bash
 git fetch origin
 git worktree add --detach ../backport-task origin/main
 cd ../backport-task
-go build -o /tmp/backport-batch ./cmd/backport-batch
+GOBIN=/tmp go install github.com/cozystack/release-tools/cmd/backport-batch@v0.2.0
+go build -o /tmp/api-gate ./cmd/api-gate
+export BACKPORT_BATCH_API_GATE=/tmp/api-gate
 ```
 
 Run it from that worktree. Every command but `notify` and `report` fetches `origin` first, and `run`, `check`, `fold` and `lines` read the policy from `origin/main`.

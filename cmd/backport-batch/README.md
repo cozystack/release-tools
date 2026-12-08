@@ -5,7 +5,7 @@ Builds the automatic backport batch for a release line and gates a patch cut on 
 ## Usage
 
 ```bash
-go build ./cmd/backport-batch
+GOBIN="$PWD" go install github.com/cozystack/release-tools/cmd/backport-batch@v0.2.0   # in a cozystack worktree
 ./backport-batch run   --line release-1.7 [--onto SHA] [--date YYYY-MM-DD] [--no-workflow-files] [--push] [--policy REF]
 ./backport-batch run   --line release-1.7 --continue [--no-workflow-files] [--push] [--policy REF]
 ./backport-batch run   --line release-1.7 --defer 4321[,4322] --reason "fails the e2e of the app" [--push] [--policy REF]
@@ -17,13 +17,14 @@ go build ./cmd/backport-batch
 ./backport-batch notify --line release-1.7 [--mention org/team|login] [--push]
 ./backport-batch report --pr 5246 [--id ID] [--json]
 ./backport-batch lines [--policy REF]
+./backport-batch policy [--file PATH]
 ```
 
 [`hack/backport-batch-scheduled.sh`](../../hack/backport-batch-scheduled.sh) runs `lines`, then `run --continue --push`, `check` and `notify` for each line; the [batch action](../../.github/actions/batch/action.yml), which cozystack/cozystack runs on its schedule, runs it in a checkout of cozystack as the cozystack-ci App, with `--no-workflow-files`, which it hands to `run`.
 
 Every command works on the clone of cozystack/cozystack it runs in, not on this repository. Requires `git` and an authenticated `gh` on PATH, and a remote called `origin`. `run` and `check` also need cozystack's `api-gate`, as [the API rule](#rule-4-and-the-api-review-gate) describes. Every command but `notify` and `report` fetches `origin` first; `notify` reads only GitHub, and `report` reads GitHub and, for a report that keeps drops, the clone's history. The batch runs only for the lines `lines` prints.
 
-`run`, `check`, `fold` and `lines` read the `backport-policy` block of the policy page from `origin/main`, or from the ref `--policy` names, which is how a change to the page is tried before it merges; `verify` and `notify` do not read it and take no `--policy`. A line the block lists takes nothing merged into `main` before the day it gives, unless the original carries `backport/include`; any other line starts at its fork point. A page without exactly one readable block stops the run with exit 2.
+`run`, `check`, `fold` and `lines` read cozystack's policy file, `.github/backport-policy.yaml`, from `origin/main`, or from the ref `--policy` names; `verify` and `notify` do not read it and take no `--policy`. A ref without the file is read from the `backport-policy` block of the policy page, `docs/release/backports.md`, which held the same lines before the file did. The file has one `key: value` per line: `release-X.Y: YYYY-MM-DD` for each line the policy lists, exactly one `batch-only: YYYY-MM-DD`, at most one `released-lines: N`, and comments starting with `#`; it is read line by line, so a key listed twice is refused rather than the last one winning. A line the file lists takes nothing merged into `main` before the day it gives, unless the original carries `backport/include`; any other line starts at its fork point. A policy that does not parse stops the run with exit 2, and a file that does not parse is never passed over for the block. [`policy`](#policy) checks a change to the file before it merges.
 
 Build the binary wherever an exit code matters: `go run` turns any non-zero exit into its own `1`, so under it a check that could not be completed looks the same as one that found something missing.
 
@@ -85,9 +86,13 @@ The comment starts with `<!-- backport-batch:notify -->` and is one per pull req
 
 Prints a report a batch pull request keeps: the one its body carries, or the one `--id` names. It reads the report comments the batch trusts and falls back to the body, recomputes the report's ID from what it says, and exits 2 when a trusted comment does not match its ID, when a report says anything a run does not write or is for another line than the pull request's, or when the pull request keeps no such report. A report comment counts only when its author is one the batch trusts with a record, so anyone else's comment, whatever ID it carries, is not read. It prints what the classification was made of, whether the pull request's head or body shows the report was published, which it calls unconfirmed when neither does, and one line per original with its category and what the report recorded about it; `--json` prints the report as stored. A report whose comment the run never got to post is printed from the body, with a note that the next `run --push` posts it, or, on a merged or closed batch, that it is kept in the body only. It writes nothing. It reads GitHub, and for a report that keeps drops also the clone's history, without fetching: each drop is bound to `main` as the record's drops are, over the heads of `main` and the line the report was made from, so a drop of an original the report classified has to name that original's merge, and any other a merge of its number on `main`'s first-parent line. A clone without those heads exits 2, asking for a fetch.
 
+### policy
+
+Reads a policy file, `.github/backport-policy.yaml` in the working tree unless `--file` names another, the way the other commands read the policy, with no git and no GitHub, and prints what it says: the batch-only day, the number of released lines and each listed line with its start, newest first. It exits 2 when the file is missing or does not parse. cozystack runs it on every pull request that changes the file, through the [policy action](../../.github/actions/policy/action.yml).
+
 ### lines
 
-Prints the release lines the batch runs for, newest first: of the `release-X.Y` branches on `origin`, the newest that have a stable `vX.Y.Z` tag there, as many as `released-lines` in the policy block says, two when it says nothing, and every branch newer than the newest of them. The tags are read with `git ls-remote`; a tag with a pre-release suffix does not count. `run`, `check` and `fold` refuse any other line, and rule 6 holds each line to the next newer one among them.
+Prints the release lines the batch runs for, newest first: of the `release-X.Y` branches on `origin`, the newest that have a stable `vX.Y.Z` tag there, as many as `released-lines` in the policy says, two when it says nothing, and every branch newer than the newest of them. The tags are read with `git ls-remote`; a tag with a pre-release suffix does not count. `run`, `check` and `fold` refuse any other line, and rule 6 holds each line to the next newer one among them.
 
 ## Rule 4 and the API review gate
 

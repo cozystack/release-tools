@@ -11,8 +11,9 @@ cozystack/cozystack runs the composite actions here, each pinned to a commit of 
 
 - [`batch`](.github/actions/batch/action.yml) from cozystack's scheduled workflow, with the cozystack-ci App's token the workflow mints for cozystack alone (never the App's key), runs [`hack/backport-batch-scheduled.sh`](hack/backport-batch-scheduled.sh) in a checkout of cozystack;
 - [`verify`](.github/actions/verify/action.yml) from cozystack's `pr-labeler.yaml` on every push to a batch pull request.
+- [`policy`](.github/actions/policy/action.yml) on every cozystack pull request that changes `.github/backport-policy.yaml`, which parses the file the way the batch reads it.
 
-The runner downloads this repository at the pinned commit, and both build `backport-batch` from it, so the pin is the one version of the tool. Rule 4 asks cozystack's own `api-gate`, which stays in cozystack with the API it parses; the batch action builds it from cozystack's checkout.
+The runner downloads this repository at the pinned commit, and each builds `backport-batch` from it, so the pin is the one version of the tool. Rule 4 asks cozystack's own `api-gate`, which stays in cozystack with the API it parses; the batch action builds it from cozystack's checkout.
 
 ## Development
 
