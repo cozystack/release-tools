@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Weekly against cozystack's main: rule 4 reads api-gate's text report, which
+  # changes there, not here.
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOPROXY: "https://proxy.golang.org|direct"
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+
+  # The suite again with cozystack's own api-gate, built from its main, so the
+  # cases that need the gate's verdicts run and a change to its report shows.
+  api-gate:
+    name: Go with cozystack's api-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out cozystack
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cozystack/cozystack
+          ref: main
+          path: .cozystack
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build api-gate
+        run: go -C .cozystack build -o "$RUNNER_TEMP/api-gate" ./cmd/api-gate
+      - name: Test with api-gate
+        env:
+          BACKPORT_BATCH_API_GATE: ${{ runner.temp }}/api-gate
+        run: go test -count=1 ./...
+
+  bats:
+    name: Bats
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Source archive bytes can change; the tag's commit is checked before
+      # install.
+      - name: Install bats
+        env:
+          BATS_VERSION: "1.14.0"
+          BATS_COMMIT: eb7f42f8d608ac693d7a4b67474f6714ea68cfc5
+        run: |
+          src="$(mktemp -d "$RUNNER_TEMP/bats-core.XXXXXX")/source"
+          git clone --quiet --depth=1 --branch "v$BATS_VERSION" https://github.com/bats-core/bats-core.git "$src"
+          test "$(git -C "$src" rev-parse HEAD)" = "$BATS_COMMIT"
+          sudo "$src/install.sh" /usr/local
+          bats --version | grep -qx "Bats $BATS_VERSION"
+      - run: bats hack/
+
+  zizmor:
+    name: Audit workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx install zizmor==1.26.1
+      - run: zizmor --offline .github/
