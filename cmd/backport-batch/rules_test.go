@@ -194,11 +194,14 @@ func TestTouchesRule(t *testing.T) {
 			name:  "a migration and a sizeable API change together",
 			setup: demoAPI,
 			files: map[string]string{migrationsDir + "61": "x\n", "api/x.go": "package x\n", demoRD: cozyrd("demo", `{"type":"object","properties":{}}`)},
-			want:  "platform migrations, a sizeable API change (breaking-change: [v1alpha1] spec: field \"size\" was removed)",
+			want:  "platform migrations, a sizeable API change (Breaking change to existing API: apps.cozystack.io/Demo [v1alpha1] spec: field \"size\" was removed — " + demoRD + " (cozyrd))",
 		},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if strings.Contains(tc.want, touchesAPI) {
+				needAPIGate(t)
+			}
 			f := newFixture(t)
 			setup := maps.Clone(apiBase)
 			maps.Copy(setup, tc.setup)
@@ -327,6 +330,7 @@ func cozyrd(name, schema string) string {
 // Rule 4 holds back a change to the API only when the API review gate calls it
 // sizeable: a new or removed resource or group, or a breaking schema change.
 func TestAPIGateRule(t *testing.T) {
+	needAPIGate(t)
 	typesGo := "api/apps/v1alpha1/demo/types.go"
 	cases := []struct {
 		name  string
@@ -344,29 +348,29 @@ func TestAPIGateRule(t *testing.T) {
 		{name: "a field removed", files: map[string]string{
 			demoRD:  cozyrd("demo", `{"type":"object","properties":{}}`),
 			typesGo: "package demo\n\ntype Spec struct{}\n",
-		}, want: "breaking-change"},
+		}, want: "Breaking change to existing API: "},
 		{name: "a field's type changed", files: map[string]string{
 			demoRD:  cozyrd("demo", `{"type":"object","properties":{"size":{"type":"integer"}}}`),
 			typesGo: "package demo\n\ntype Spec struct{ Size int }\n",
-		}, want: "breaking-change"},
+		}, want: "Breaking change to existing API: "},
 		{name: "a field made required", files: map[string]string{
 			demoRD:  cozyrd("demo", `{"type":"object","required":["size"],"properties":{"size":{"type":"string"}}}`),
 			typesGo: "package demo\n\n// +required\ntype Spec struct{ Size string }\n",
-		}, want: "breaking-change"},
+		}, want: "Breaking change to existing API: "},
 		{name: "a resource added", files: map[string]string{
 			"packages/system/other-rd/cozyrds/other.yaml": cozyrd("other", `{"type":"object"}`),
 			"api/apps/v1alpha1/other/types.go":            "package other\n",
-		}, want: "new-resource"},
+		}, want: "New resource: "},
 		{name: "a resource removed", files: map[string]string{
 			demoRD:  "",
 			typesGo: "",
-		}, want: "removed"},
+		}, want: "Removed resource: "},
 		{name: "a breaking schema change that does not touch api/", files: map[string]string{
 			demoRD: cozyrd("demo", `{"type":"object","properties":{}}`),
-		}, want: "breaking-change"},
+		}, want: "Breaking change to existing API: "},
 		{name: "an aggregated group registered in a chart", files: map[string]string{
 			"packages/system/extra/templates/apiservice.yaml": apiService("extra.cozystack.io"),
-		}, want: "new-api-group"},
+		}, want: "New API group: "},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
