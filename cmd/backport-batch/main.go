@@ -15,8 +15,8 @@ limitations under the License.
 */
 
 // Command backport-batch assembles the automatic backport batch for a release
-// line and gates a patch cut on it. docs/release/backports.md is the policy it
-// implements; the README describes the commands.
+// line and gates a patch cut on it. cozystack's docs/release/backports.md is
+// the policy it implements; the README describes the commands.
 package main
 
 import (
@@ -44,6 +44,7 @@ Usage:
   backport-batch notify --line release-X.Y [--mention org/team|login] [--push]
   backport-batch report --pr N [--id ID] [--json]
   backport-batch lines [--policy REF]
+  backport-batch policy [--file PATH]
 
 run    Builds backport-batch/<line>-<yyyymmdd> in this working tree, off
        origin/<line>, or on top of the pushed batch branch whose head is
@@ -85,9 +86,14 @@ report Prints a report batch PR N keeps: the one its body carries, or the
        report as it is stored. It writes nothing, so it reads merged and
        closed batches too.
 lines  Prints the release lines the batch runs for, newest first.
+policy Reads a policy file, .github/backport-policy.yaml unless --file names
+       another, as the other commands read it, with no git and no GitHub,
+       and prints what it says. Exits 2 when it does not parse.
 
-The policy is docs/release/backports.md. run, check, fold and lines read its
-policy block from that page on origin/main, or on --policy REF. Every command
+The policy is docs/release/backports.md; its data is in
+.github/backport-policy.yaml. run, check, fold and lines read that file on
+origin/main, or on --policy REF, and a ref without it from the
+backport-policy block of the page. Every command
 but notify and report fetches origin first. notify reads only GitHub; report
 reads GitHub, and for a report that keeps drops also this clone's history,
 which has to hold the main and line heads the report was made from: report
@@ -173,6 +179,8 @@ func (a *app) command(args []string) int {
 		return a.report(args[1:])
 	case "lines":
 		return a.lines(args[1:])
+	case "policy":
+		return a.policyCheck(args[1:])
 	case "-h", "--help", "help":
 		_, _ = fmt.Fprint(a.stdout, usageText)
 		return 0
@@ -208,7 +216,7 @@ func (a *app) flags(name string) *flag.FlagSet {
 
 func (a *app) policyFlags(name string) *flag.FlagSet {
 	fs := a.flags(name)
-	fs.StringVar(&a.policyRef, "policy", "", "ref to read "+policyPage+" from (default: origin/main)")
+	fs.StringVar(&a.policyRef, "policy", "", "ref to read "+policyFile+" from (default: origin/main)")
 	return fs
 }
 
