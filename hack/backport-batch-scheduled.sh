@@ -20,7 +20,8 @@
 #
 # --no-workflow-files goes to run: an original that changes .github/workflows/
 # is left on the batch pull request for a maintainer instead of picked, for a
-# token that may not push such a commit, as the workflow's is.
+# token that may not push such a commit. The batch action passes it unless its
+# workflow-files input is true.
 #
 # Environment:
 #   BACKPORT_BATCH        the backport-batch binary (default: backport-batch on

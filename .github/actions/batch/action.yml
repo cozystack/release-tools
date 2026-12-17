@@ -15,19 +15,24 @@ description: >-
 #
 # The caller mints the cozystack-backport App's token for cozystack/cozystack
 # alone, with Contents and Pull requests write, and passes the token, never the
-# App's key, so this action holds no more than the batch uses. The token has no
-# workflows permission, so an original that changes .github/workflows/ waits
-# on the batch for a maintainer (--no-workflow-files). Its pushes, unlike
-# GITHUB_TOKEN's, start CI on the batch pull request. It lives an hour from its
-# mint, and the calling job ends well before that.
+# App's key, so this action holds no more than the batch uses. Its pushes,
+# unlike GITHUB_TOKEN's, start CI on the batch pull request. It lives an hour
+# from its mint, and the calling job ends well before that.
 #
-# A batch open since the previous run, deferred conflicts and originals that
-# change workflows wait for a maintainer: the batch's comment lists them. A
-# failed batch CI waits too, and shows on the batch pull request's checks.
+# A token without Workflows write cannot push a commit that changes
+# .github/workflows/, so by default an original that changes a workflow waits
+# on the batch for a maintainer (--no-workflow-files). A caller whose token
+# also has Workflows write sets workflow-files to true, and the batch picks
+# such an original like any other.
+#
+# A batch open since the previous run, deferred conflicts and, unless
+# workflow-files is true, originals that change workflows wait for a
+# maintainer: the batch's comment lists them. A failed batch CI waits too, and
+# shows on the batch pull request's checks.
 
 inputs:
   token:
-    description: The cozystack-backport App's installation token for cozystack/cozystack, with Contents and Pull requests write.
+    description: The cozystack-backport App's installation token for cozystack/cozystack, with Contents and Pull requests write, and Workflows write when workflow-files is true.
     required: true
   app-slug:
     description: The App's slug; the batch writes as <app-slug>[bot].
@@ -36,6 +41,10 @@ inputs:
     description: The team or person the batch's comment mentions, org/team or a login; nobody when empty.
     required: false
     default: ""
+  workflow-files:
+    description: true to pick originals that change .github/workflows/, for a token with Workflows write; false or empty leaves them on the batch for a maintainer.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -98,5 +107,17 @@ runs:
         BACKPORT_BATCH_TOKEN: ${{ inputs.token }}
         BACKPORT_BATCH_BOT: ${{ inputs.app-slug }}[bot]
         BACKPORT_ALERT_TEAM: ${{ inputs.alert-team }}
+        WORKFLOW_FILES: ${{ inputs.workflow-files }}
         GOPROXY: "https://proxy.golang.org|direct"
-      run: '"$GITHUB_ACTION_PATH/../../../hack/backport-batch-scheduled.sh" --no-workflow-files'
+      # A workflow-files other than true, false or empty is a typo, and stops
+      # the run rather than pass for either.
+      run: |
+        script="$GITHUB_ACTION_PATH/../../../hack/backport-batch-scheduled.sh"
+        case "$WORKFLOW_FILES" in
+          true) "$script" ;;
+          false | "") "$script" --no-workflow-files ;;
+          *)
+            echo "::error::workflow-files is \"$WORKFLOW_FILES\"; it takes true or false."
+            exit 1
+            ;;
+        esac
