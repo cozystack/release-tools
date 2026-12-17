@@ -200,26 +200,26 @@ func TestCarriedByTheBatch(t *testing.T) {
 		}},
 		{name: "no access", edit: func(_ *pullRequest, gh *fakeGH) { gh.perms = map[string]string{"maintainer": "none"} }},
 		{name: "the batch's bot", edit: func(pr *pullRequest, gh *fakeGH) {
-			gh.bot = "cozystack-ci[bot]"
-			pr.User.Login, pr.User.Type, pr.AuthorAssociation = "cozystack-ci[bot]", "Bot", "CONTRIBUTOR"
+			gh.bot = "cozystack-backport[bot]"
+			pr.User.Login, pr.User.Type, pr.AuthorAssociation = "cozystack-backport[bot]", "Bot", "CONTRIBUTOR"
 			// The bot writes the record into every body it opens.
 			l, _ := parseLine("release-1.1")
 			pr.Body = deferredBlock(l, nil, nil, nil)
 		}, carried: true, notAsked: true},
 		{name: "the batch's bot when no bot is configured", edit: func(pr *pullRequest, _ *fakeGH) {
-			pr.User.Login, pr.User.Type = "cozystack-ci[bot]", "Bot"
+			pr.User.Login, pr.User.Type = "cozystack-backport[bot]", "Bot"
 		}, notAsked: true},
 		{name: "GitHub Actions' bot", edit: func(pr *pullRequest, gh *fakeGH) {
-			gh.bot = "cozystack-ci[bot]"
+			gh.bot = "cozystack-backport[bot]"
 			pr.User.Login, pr.User.Type, pr.AuthorAssociation = "github-actions[bot]", "Bot", "NONE"
 		}, notAsked: true},
 		{name: "another bot", edit: func(pr *pullRequest, gh *fakeGH) {
-			gh.bot = "cozystack-ci[bot]"
+			gh.bot = "cozystack-backport[bot]"
 			pr.User.Login, pr.User.Type = "renovate[bot]", "Bot"
 		}, notAsked: true},
 		{name: "a user named like the bot", edit: func(pr *pullRequest, gh *fakeGH) {
-			gh.bot = "cozystack-ci[bot]"
-			pr.User.Login, pr.User.Type = "cozystack-ci[bot]", "User"
+			gh.bot = "cozystack-backport[bot]"
+			pr.User.Login, pr.User.Type = "cozystack-backport[bot]", "User"
 		}, notAsked: true},
 		{name: "a login shaped like a path", edit: func(pr *pullRequest, _ *fakeGH) { pr.User.Login = "maintainer/../../orgs/x" }, notAsked: true},
 		{name: "a fork whose branch is named like a batch", edit: func(pr *pullRequest, _ *fakeGH) { pr.Head.Repo.FullName = "someone/cozystack" }, notAsked: true},

@@ -62,7 +62,7 @@ var (
 // empty, no bot is trusted.
 const (
 	batchBotEnv     = "BACKPORT_BATCH_BOT"
-	defaultBatchBot = "cozystack-ci[bot]"
+	defaultBatchBot = "cozystack-backport[bot]"
 )
 
 // batchBotLogin is the bot to trust given lookup, os.LookupEnv outside tests.
