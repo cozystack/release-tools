@@ -100,8 +100,9 @@ which has to hold the main and line heads the report was made from: report
 never fetches on its own.
 
 BACKPORT_BATCH_BOT names the bot the scheduled batch writes as,
-<app>[bot], cozystack-ci[bot] when unset: a batch pull request or a notify
-comment it wrote is trusted like a maintainer's. Set and empty, no bot is.
+<app>[bot], cozystack-backport[bot] when unset: a batch pull request or a
+notify comment it wrote is trusted like a maintainer's. Set and empty, no
+bot is.
 
 BACKPORT_BATCH_API_GATE names cozystack's api-gate, which rule 4 asks
 about a change to the API; api-gate on PATH when unset. Build it with

@@ -1,7 +1,7 @@
 name: Backport batch
 description: >-
   Builds the backport batch of cozystack/cozystack for each line
-  `backport-batch lines` names, with the cozystack-ci App's token.
+  `backport-batch lines` names, with the cozystack-backport App's token.
 
 # Builds the backport batch for each line `backport-batch lines` names, the
 # newest released lines and any line in its rc window, newest line first, as
@@ -13,9 +13,9 @@ description: >-
 # commit, and backport-batch is built from it, so the pin is the one version of
 # the tool. api-gate, which rule 4 asks, is built from the cozystack checkout.
 #
-# The caller mints the cozystack-ci App's token for cozystack/cozystack alone,
-# with Contents and Pull requests write, and passes the token, never the App's
-# key, so this action holds no more than the batch uses. The token has no
+# The caller mints the cozystack-backport App's token for cozystack/cozystack
+# alone, with Contents and Pull requests write, and passes the token, never the
+# App's key, so this action holds no more than the batch uses. The token has no
 # workflows permission, so an original that changes .github/workflows/ waits
 # on the batch for a maintainer (--no-workflow-files). Its pushes, unlike
 # GITHUB_TOKEN's, start CI on the batch pull request. It lives an hour from its
@@ -27,7 +27,7 @@ description: >-
 
 inputs:
   token:
-    description: The cozystack-ci App's installation token for cozystack/cozystack, with Contents and Pull requests write.
+    description: The cozystack-backport App's installation token for cozystack/cozystack, with Contents and Pull requests write.
     required: true
   app-slug:
     description: The App's slug; the batch writes as <app-slug>[bot].
@@ -47,7 +47,7 @@ runs:
         APP_SLUG: ${{ inputs.app-slug }}
       run: |
         if [ -z "$TOKEN" ] || [ -z "$APP_SLUG" ]; then
-          echo "::error::token or app-slug is empty. The batch pushes and opens pull requests with the cozystack-ci App's token only."
+          echo "::error::token or app-slug is empty. The batch pushes and opens pull requests with the cozystack-backport App's token only."
           exit 1
         fi
 
