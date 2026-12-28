@@ -423,6 +423,17 @@ func (a *app) finish(b *batch, r *report, branch string, date time.Time, push, r
 	if r.shapes, err = summarize(b, head, r.onBranch); err != nil {
 		return a.fail(err)
 	}
+	if push && head == b.lineHead && b.pr == nil && r.unrecorded(b.src.rec.deferred()) {
+		if err := a.mayAct(); err != nil {
+			return a.fail(err)
+		}
+		if err := commitPlaceholder(b.line); err != nil {
+			return a.fail(err)
+		}
+		if head, err = resolve("HEAD"); err != nil {
+			return a.fail(err)
+		}
+	}
 	if rebuilt && head == b.lineHead && b.pr != nil {
 		// Deferring everything the batch carries leaves nothing to push: the
 		// batch is closed, and its record says so first, with the head the
@@ -470,7 +481,8 @@ func (a *app) finish(b *batch, r *report, branch string, date time.Time, push, r
 	if head == b.lineHead && b.pr == nil {
 		// Picking nothing is not a failure of the run; check still reports
 		// whatever the line lacks. Merged and closed batches are never
-		// written, so there is nowhere to keep what the run found.
+		// written, and what this run found either is in their record already
+		// or needs no keeping.
 		_, _ = fmt.Fprintf(a.stderr, "%s carries nothing beyond %s; nothing to push\n", branch, b.line.branch())
 		_, _ = fmt.Fprintf(a.stderr, "no batch pull request is open on %s; this run's classification is not retained\n", b.line.branch())
 		return 0
@@ -479,6 +491,17 @@ func (a *app) finish(b *batch, r *report, branch string, date time.Time, push, r
 		return a.fail(err)
 	}
 	return 0
+}
+
+// unrecorded says whether the run found something that only a batch pull
+// request of its own can keep: a conflict the line's record does not hold as
+// one or as deferred for a reason, or an original waiting for a maintainer,
+// which a closed batch's record no longer counts.
+func (r *report) unrecorded(recorded map[int]deferredEntry) bool {
+	return len(r.waiting) > 0 || slices.ContainsFunc(r.deferred, func(p pick) bool {
+		e, ok := recorded[p.v.o.number]
+		return p.status == "conflict" && (!ok || e.Workflows || len(e.Needs) > 0)
+	})
 }
 
 // lineRecord is the record a run leaves for the line: what later commands

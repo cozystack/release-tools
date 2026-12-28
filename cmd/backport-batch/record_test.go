@@ -204,10 +204,10 @@ func TestFindLineRecord(t *testing.T) {
 	}
 }
 
-// A run that picks nothing while no batch is open writes nothing, since
-// merged and closed batches are never written: it says its classification is
-// not kept, and check still reads the merged batch's record.
-func TestZeroPickRunLeavesNoRecord(t *testing.T) {
+// A run that picks nothing while no batch is open still has conflicts to keep:
+// merged and closed batches are never written, so it opens a batch of its own
+// around an empty commit. What a record already holds opens nothing.
+func TestZeroPickRunRecordsNewConflicts(t *testing.T) {
 	f := newFixture(t)
 	f.lines()
 	f.onLine("release-1.1", "fix(app): a line-only five", map[string]string{"app/five.txt": "line\n", "app/seven.txt": "line\n"})
@@ -217,19 +217,64 @@ func TestZeroPickRunLeavesNoRecord(t *testing.T) {
 	openBatch(t, f, gh)
 	mergeBatch(f, gh)
 	f.pr(7, "fix(app): seven", "", map[string]string{"app/seven.txt": "7\n"})
-	edits, comments := len(gh.edited), len(gh.issueComments)
+	gh.nextPR = 91
+	run := func() string {
+		t.Helper()
+		code, _, stderr := f.exec(gh, "run", "--line", "release-1.1", "--continue", "--push")
+		if code != 0 {
+			t.Fatalf("run = %d\n%s", code, stderr)
+		}
+		f.git("switch", "-q", "main")
+		return stderr
+	}
 
-	code, _, stderr := f.exec(gh, "run", "--line", "release-1.1", "--continue", "--push")
-	if code != 0 || !strings.Contains(stderr, "no batch pull request is open on release-1.1; this run's classification is not retained") {
-		t.Errorf("run = %d, want 0 saying nothing is retained:\n%s", code, stderr)
+	run()
+	if len(gh.created) != 2 || f.remoteHead(batchBranch1) == "" {
+		t.Fatalf("created %q, branch at %q; want a second batch pushed", gh.created, f.remoteHead(batchBranch1))
 	}
-	if len(gh.created) != 1 || len(gh.edited) != edits || len(gh.issueComments) != comments || f.remoteHead(batchBranch1) != "" {
-		t.Errorf("created %q, edited %q, %d comments, branch at %q; want nothing written", gh.created, gh.edited, len(gh.issueComments), f.remoteHead(batchBranch1))
+	if code, stdout, stderr := f.exec(gh, "check", "--line", "release-1.1"); code != 0 || !strings.Contains(stderr, "/pull/7 ") {
+		t.Errorf("check = %d, want 0 warning about #7:\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
+	if code, stdout, stderr := f.exec(gh, "verify", "--line", "release-1.1"); code != 0 || !strings.Contains(stdout, "0 units") {
+		t.Errorf("verify = %d, want 0 with no unit:\n%s%s", code, stdout, stderr)
+	}
+
+	// A later original picks on top of the placeholder.
+	f.pr(8, "fix(app): eight", "", map[string]string{"app/eight.txt": "8\n"})
+	run()
+	if code, stdout, stderr := f.exec(gh, "verify", "--line", "release-1.1"); code != 0 || !strings.Contains(stdout, "#8, ") || !strings.Contains(stdout, "1 unit at") {
+		t.Errorf("verify = %d, want #8 alone:\n%s%s", code, stdout, stderr)
+	}
+
+	// Once that batch is closed, its record holds #7, so nothing new opens.
+	for i := range gh.prs {
+		if gh.prs[i].Number == 91 {
+			gh.prs[i] = f.batchPR(91, "release-1.1", batchBranch1, gh.bodies[len(gh.bodies)-1])
+			gh.prs[i].State = "closed"
+		}
+	}
+	f.git("push", "-q", "origin", ":refs/heads/"+batchBranch1)
+	f.git("branch", "-q", "-D", batchBranch1)
+	f.onLine("release-1.1", "fix(app): eight (#8)\n\n(cherry picked from commit "+f.git("rev-parse", "main")+")", map[string]string{"app/eight.txt": "8\n"})
+	if stderr := run(); !strings.Contains(stderr, "this run's classification is not retained") || len(gh.created) != 2 {
+		t.Errorf("created %q, want nothing new:\n%s", gh.created, stderr)
+	}
+}
+
+// Without a change the trailer marks a placeholder; with one it is a commit
+// like any other, and verify refuses it.
+func TestVerifyRefusesAChangeBehindThePlaceholderTrailer(t *testing.T) {
+	f := newFixture(t)
+	f.lines()
+	f.pr(5, "fix(app): five", "", map[string]string{"app/five.txt": "5\n"})
+	head := f.onLine("release-1.1", "base", map[string]string{"app/base.txt": "b\n"})
+	f.git("switch", "-q", "--detach", head)
+	f.apply(map[string]string{"app/sneaked.txt": "x\n"})
+	f.git("commit", "-q", "-m", "chore: placeholder\n\nBackport-batch-record: release-1.1")
+	sneaked := f.git("rev-parse", "HEAD")
 	f.git("switch", "-q", "main")
-	code, stdout, stderr := f.exec(gh, "check", "--line", "release-1.1")
-	if code != 1 || !strings.Contains(stdout, "/pull/7 ") || strings.Contains(stdout, "/pull/5 ") || !strings.Contains(stderr, "deferred conflict on #90 (merged)") {
-		t.Errorf("check = %d, want 1 for #7 alone and #5 still a deferred conflict:\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	if code, stdout, stderr := f.exec(nil, "verify", "--line", "release-1.1", "--head", sneaked); code != 1 || !strings.Contains(stdout, "refused") {
+		t.Errorf("verify = %d, want 1 refusing it:\n%s%s", code, stdout, stderr)
 	}
 }
 
@@ -428,6 +473,42 @@ func TestRecordVersion3(t *testing.T) {
 	} {
 		if _, err := parseRecord(block(json), l); err == nil {
 			t.Errorf("%s: parseRecord accepted it", name)
+		}
+	}
+}
+
+// An original waiting for a maintainer is kept the same way: once no open
+// batch lists it, check calls it missing.
+func TestZeroPickRunRecordsWaitingWorkflows(t *testing.T) {
+	f := newFixture(t)
+	f.lines()
+	f.pr(5, "fix(ci): five", "", map[string]string{".github/workflows/ci.yaml": "on: push\n"})
+	gh := &fakeGH{}
+	code, _, stderr := f.exec(gh, "run", "--line", "release-1.1", "--no-workflow-files", "--push")
+	if code != 0 || len(gh.created) != 1 {
+		t.Fatalf("run = %d, created %q\n%s", code, gh.created, stderr)
+	}
+	f.git("switch", "-q", "main")
+	if code, stdout, stderr := f.exec(gh, "check", "--line", "release-1.1"); code != 0 || !strings.Contains(stderr, "for a maintainer") {
+		t.Errorf("check = %d, want 0 warning that #5 waits:\n%s%s", code, stdout, stderr)
+	}
+}
+
+// An empty commit that also claims a pick is not the placeholder: skipped, it
+// would pass verify and still be read as the original being on the batch.
+func TestVerifyRefusesAPickClaimedByAPlaceholder(t *testing.T) {
+	f := newFixture(t)
+	f.lines()
+	mc := f.pr(5, "fix(app): five", "", map[string]string{"app/five.txt": "5\n"})
+	l, _ := parseLine("release-1.1")
+	for _, claim := range []string{"(cherry picked from commit " + mc + ")", batchTrailer + " " + mc, "Signed-off-by: x Backport of #5"} {
+		claimed := f.onLine("release-1.1", "base", nil)
+		f.git("switch", "-q", "--detach", claimed)
+		f.git("commit", "-q", "--allow-empty", "-m", placeholderMessage(l)+"\n\n"+claim)
+		head := f.git("rev-parse", "HEAD")
+		f.git("switch", "-q", "main")
+		if code, stdout, stderr := f.exec(nil, "verify", "--line", "release-1.1", "--head", head); code != 1 || !strings.Contains(stdout, "refused") {
+			t.Errorf("%q: verify = %d, want 1 refusing it:\n%s%s", claim, code, stdout, stderr)
 		}
 	}
 }

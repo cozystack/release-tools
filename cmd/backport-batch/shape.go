@@ -194,7 +194,54 @@ func readUnit(commit string) (unit, error) {
 	return u, nil
 }
 
-// batchUnits lists the units of the batch from base to head, oldest first.
+// placeholderTrailer marks the commit of a batch that was opened only to keep
+// its record.
+const placeholderTrailer = "Backport-batch-record:"
+
+// placeholderMessage is the whole message of that commit, bar sign-offs.
+func placeholderMessage(l line) string {
+	return fmt.Sprintf("chore(backport): record what %s waits on\n\nNothing here changes a file. The batch is open to keep what did not reach the line.\n\n%s %s", l.branch(), placeholderTrailer, l.branch())
+}
+
+// placeholder says whether u holds a batch pull request open and carries
+// nothing: it changes no file and says only what the tool writes. A commit
+// that says more may claim a pick, so it stays a unit and is judged as one.
+func placeholder(u unit) (bool, error) {
+	_, after, found := strings.Cut(u.message, "\n"+placeholderTrailer+" ")
+	if len(u.parents) != 1 || !found || len(bodyOrigins(u.message, upstreamRepo)) > 0 {
+		return false, nil
+	}
+	name, _, _ := strings.Cut(after, "\n")
+	l, err := parseLine(name)
+	if err != nil {
+		return false, nil
+	}
+	rest, ok := strings.CutPrefix(u.message, placeholderMessage(l))
+	if !ok {
+		return false, nil
+	}
+	for ln := range strings.Lines(rest) {
+		if ln = strings.TrimSpace(ln); ln != "" && !strings.HasPrefix(ln, "Signed-off-by: ") {
+			return false, nil
+		}
+	}
+	own, err := resolveTree(u.commit)
+	if err != nil {
+		return false, err
+	}
+	parent, err := resolveTree(u.parents[0])
+	return own == parent, err
+}
+
+// commitPlaceholder puts that commit on the checked out batch branch, since
+// GitHub opens no pull request for a branch with no commit of its own.
+func commitPlaceholder(l line) error {
+	_, err := git("-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "--signoff", "-m", placeholderMessage(l))
+	return err
+}
+
+// batchUnits lists the units of the batch from base to head, oldest first. A
+// placeholder is none.
 func batchUnits(head, base string) ([]unit, error) {
 	oids, err := revList("--reverse", "--first-parent", "--end-of-options", head, "^"+base)
 	if err != nil {
@@ -205,6 +252,11 @@ func batchUnits(head, base string) ([]unit, error) {
 		u, err := readUnit(oid)
 		if err != nil {
 			return nil, err
+		}
+		if skip, err := placeholder(u); err != nil {
+			return nil, err
+		} else if skip {
+			continue
 		}
 		units = append(units, u)
 	}
