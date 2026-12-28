@@ -9,7 +9,7 @@ Release tooling for [cozystack/cozystack](https://github.com/cozystack/cozystack
 
 cozystack/cozystack runs the composite actions here, each pinned to a commit of this repository:
 
-- [`batch`](.github/actions/batch/action.yml) from cozystack's scheduled workflow, with the cozystack-ci App's token the workflow mints for cozystack alone (never the App's key), runs [`hack/backport-batch-scheduled.sh`](hack/backport-batch-scheduled.sh) in a checkout of cozystack;
+- [`batch`](.github/actions/batch/action.yml) from cozystack's scheduled workflow, with the cozystack-backport App's token the workflow mints for cozystack alone (never the App's key), runs [`hack/backport-batch-scheduled.sh`](hack/backport-batch-scheduled.sh) in a checkout of cozystack;
 - [`verify`](.github/actions/verify/action.yml) from cozystack's `pr-labeler.yaml` on every push to a batch pull request.
 - [`policy`](.github/actions/policy/action.yml) on every cozystack pull request that changes `.github/backport-policy.yaml`, which parses the file the way the batch reads it.
 

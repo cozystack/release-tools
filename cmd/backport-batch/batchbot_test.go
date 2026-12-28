@@ -31,7 +31,7 @@ func TestHandRunContinuesTheBotsBatch(t *testing.T) {
 		name, author string
 		continued    bool
 	}{
-		{"the scheduled run's bot", "cozystack-ci[bot]", true},
+		{"the scheduled run's bot", "cozystack-backport[bot]", true},
 		{"another bot", "renovate[bot]", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -75,7 +75,7 @@ func TestBatchBotLogin(t *testing.T) {
 		ok      bool
 		want    string
 	}{
-		{"unset", "", false, "cozystack-ci[bot]"},
+		{"unset", "", false, "cozystack-backport[bot]"},
 		{"set empty", "", true, ""},
 		{"set", "other-app[bot]", true, "other-app[bot]"},
 	} {

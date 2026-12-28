@@ -181,7 +181,7 @@ notify --line release-1.6 --push" ]
 
 @test "the action runs with the App's token alone, from its own commit, and never with the job's token" {
   [ "$(yq -r '.runs.using' "$ACTION")" = "composite" ]
-  [ "$(yq -r '.inputs | keys | join(",")' "$ACTION")" = "token,app-slug,alert-team" ]
+  [ "$(yq -r '.inputs | keys | join(",")' "$ACTION")" = "token,app-slug,alert-team,workflow-files" ]
   [ "$(yq -r '.inputs.token.required' "$ACTION")" = "true" ]
   [ "$(yq -r '.inputs."app-slug".required' "$ACTION")" = "true" ]
   [ "$(yq -r '.runs.steps[] | select(.uses == "actions/checkout*") | .with."persist-credentials"' "$ACTION" | sort -u)" = "false" ]
@@ -203,7 +203,7 @@ notify --line release-1.6 --push" ]
   [ "$(yq -r "$build | .run" "$ACTION")" = 'go -C "$GITHUB_ACTION_PATH/../../.." build -o "$RUNNER_TEMP/backport-batch" ./cmd/backport-batch' ]
   [ "$(yq -r '.runs.steps[] | select(.name == "Build api-gate") | .run' "$ACTION")" = 'go build -o "$RUNNER_TEMP/api-gate" ./cmd/api-gate' ]
   run_step='.runs.steps[] | select(.name == "Run the batch")'
-  [ "$(yq -r "$run_step | .run" "$ACTION")" = '"$GITHUB_ACTION_PATH/../../../hack/backport-batch-scheduled.sh" --no-workflow-files' ]
+  yq -r "$run_step | .run" "$ACTION" | grep -qxF 'script="$GITHUB_ACTION_PATH/../../../hack/backport-batch-scheduled.sh"'
   [ "$(yq -r "$run_step | .env.BACKPORT_BATCH" "$ACTION")" = '${{ runner.temp }}/backport-batch' ]
   [ "$(yq -r "$run_step | .env.BACKPORT_BATCH_API_GATE" "$ACTION")" = '${{ runner.temp }}/api-gate' ]
   [ "$(yq -r "$run_step | .env.BACKPORT_BATCH_TOKEN" "$ACTION")" = '${{ inputs.token }}' ]
@@ -220,4 +220,57 @@ notify --line release-1.6 --push" ]
     echo "the action reads the job's own token or a person's"
     false
   fi
+}
+
+@test "the action leaves originals that change workflows to a maintainer unless workflow-files is true" {
+  # The step runs as GitHub runs a bash step, with the script it names stubbed
+  # where the step finds it from the action's own path, recording its
+  # arguments and exiting with $STUB_EXIT.
+  root="${BATS_TEST_TMPDIR}/release-tools"
+  mkdir -p "$root/.github/actions/batch" "$root/hack"
+  cat > "$root/hack/backport-batch-scheduled.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s:%s\n' "$#" "$*" >> "$CALLS"
+exit "${STUB_EXIT:-0}"
+EOF
+  chmod +x "$root/hack/backport-batch-scheduled.sh"
+  run_step='.runs.steps[] | select(.name == "Run the batch")'
+  [ "$(yq -r "$run_step | .shell" "$ACTION")" = "bash" ]
+  [ "$(yq -r "$run_step | .env.WORKFLOW_FILES" "$ACTION")" = '${{ inputs.workflow-files }}' ]
+  [ "$(yq -r '.inputs."workflow-files".required' "$ACTION")" = "false" ]
+  step=$(yq -r "$run_step | .run" "$ACTION")
+  default=$(yq -r '.inputs."workflow-files".default' "$ACTION")
+  action_step() {
+    GITHUB_ACTION_PATH="$root/.github/actions/batch" WORKFLOW_FILES="$1" bash --noprofile --norc -eo pipefail -c "$step"
+  }
+
+  # A caller that passes nothing, or an empty variable, runs as before.
+  run action_step "$default"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "1:--no-workflow-files" ]
+  : > "$CALLS"
+  run action_step ""
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "1:--no-workflow-files" ]
+
+  : > "$CALLS"
+  run action_step true
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "0:" ]
+
+  # A line that fails still fails the job, either way.
+  for value in false true; do
+    for code in 1 2; do
+      STUB_EXIT=$code run action_step "$value"
+      [ "$status" -eq "$code" ]
+    done
+  done
+
+  for typo in yes True 1; do
+    : > "$CALLS"
+    run action_step "$typo"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::workflow-files is \"$typo\""* ]]
+    [ ! -s "$CALLS" ]
+  done
 }

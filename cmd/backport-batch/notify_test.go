@@ -144,7 +144,7 @@ func TestNotifyKeepsToItsOwnComment(t *testing.T) {
 // The scheduled batch writes as its bot: notify keeps to the comment that bot
 // wrote, on a pull request it opened, and to no other bot's.
 func TestNotifyFindsTheBotsComment(t *testing.T) {
-	const bot = "cozystack-ci[bot]"
+	const bot = "cozystack-backport[bot]"
 	ours := issueComment{ID: 7, Body: notifyMarker + "\nearlier"}
 	ours.User.Login, ours.User.Type = bot, "Bot"
 	other := issueComment{ID: 8, Body: notifyMarker + "\nplanted"}
@@ -159,7 +159,7 @@ func TestNotifyFindsTheBotsComment(t *testing.T) {
 	if len(gh.issueComments) != 2 || !strings.Contains(gh.issueComments[0].Body, "has been open since") || gh.issueComments[1].Body != other.Body {
 		t.Errorf("comments = %+v; want the bot's own comment edited and the other bot's untouched", gh.issueComments)
 	}
-	if code, _, stderr := notifyRun(&fakeGH{prs: []pullRequest{pr}, bot: "cozystack-ci"}, "--push"); code != 2 || !strings.Contains(stderr, batchBotEnv) {
+	if code, _, stderr := notifyRun(&fakeGH{prs: []pullRequest{pr}, bot: "cozystack-backport"}, "--push"); code != 2 || !strings.Contains(stderr, batchBotEnv) {
 		t.Errorf("a %s that is no bot login = %d (%s), want a refusal", batchBotEnv, code, stderr)
 	}
 }
@@ -173,7 +173,7 @@ func TestNotifyFailsOnAnUnreadablePermission(t *testing.T) {
 		t.Errorf("notify on a person's batch = %d, %q, %d comments (%s); want 2 and nothing written", code, stdout, len(gh.issueComments), stderr)
 	}
 
-	const bot = "cozystack-ci[bot]"
+	const bot = "cozystack-backport[bot]"
 	pr := notifyPR("20261019", deferredBlock(notifyLine, nil, nil, nil))
 	pr.User.Login, pr.User.Type = bot, "Bot"
 	ours := issueComment{ID: 7, Body: notifyMarker + "\nearlier"}
