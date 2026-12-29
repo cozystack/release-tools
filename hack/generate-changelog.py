@@ -194,12 +194,30 @@ def upgrade_context(previous, upper, entries):
             "sharedPaths": {path: commits for path, commits in touched.items() if len(commits) > 1}}
 
 
+def validation_cases(span):
+    # A rule about a suffix can have a different result for the literal name.
+    # Index new examples so the reviewer can look up their inputs and assertions.
+    diff = output("git", "diff", "--no-color", "--no-renames", "-U0", span,
+                  "--", ":(glob)packages/*/*/tests/*_test.yaml")
+    cases = defaultdict(list)
+    path = None
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            path = None
+        elif line.startswith("+++ b/"):
+            path = line[6:]
+        elif path and re.match(r"^\+\s*-\s+it:\s+.*\b(accept|allow|reject|refuse)s?\b", line, re.I):
+            cases[path].append(line.split("it:", 1)[-1].strip())
+    return cases
+
+
 def collect(version, upper, scratch):
     major, minor, patch = map(int, version.split("."))
     previous = f"v{major}.{minor}.{patch-1}" if patch else f"v{major}.{minor-1}.0"
     span = f"{previous}..{upper}"
     entries = list(changes("cozystack", span, scratch=scratch))
     upgrade = upgrade_context(previous, upper, entries)
+    upgrade["validationCases"] = validation_cases(span)
     documents = output("git", "diff", "--name-only", "-G^#+ .*([Uu]pgrad|[Mm]igrat)", span,
                        "--", ":(glob)packages/*/*/README.md", ":(glob)docs/**/*.md",
                        ":(exclude)docs/changelogs").splitlines()
@@ -339,6 +357,8 @@ def review_draft(path, scratch, deadline, attempt=0, previous=None):
         "Check the upgrade section against all warnings and migrations in upgrade.json. "
         "Read the documentation diffs in documents and the release-line diff in each changed_pick source. "
         "Follow shared paths to resolve superseded claims in EVERY section against the final code. "
+        "Check each example of allowed or rejected values against validationCases. "
+        "Inspect the named tests for exact values, including base names versus suffixes. "
         "Check existing deployments, manual overrides, exceptions by variant, loss of data, "
         "required steps before upgrading, restarts and unsupported claims. A warning still matters "
         "if a prior patch shipped it but the baseline lacks it. Do not rely on PR text alone. "

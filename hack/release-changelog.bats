@@ -7,6 +7,25 @@ PRESERVE="$REPO_ROOT/hack/changelog-preserve.sh"
 VALIDATE="$REPO_ROOT/hack/validate-changelog.sh"
 SELECT="$REPO_ROOT/hack/select-changelog-source.sh"
 
+@test "the reviewer sees new examples of both accepted and rejected chart values" {
+  python3 - "$REPO_ROOT/hack/generate-changelog.py" <<'PY'
+import runpy
+import sys
+from unittest.mock import patch
+
+cases = runpy.run_path(sys.argv[1])["validation_cases"]
+diff = """+++ b/packages/extra/seaweedfs/tests/public_access_class_test.yaml
+-  - it: rejects a name ending in -public
++  - it: accepts a name ending in -public without its base
++  - it: refuses a pool named public
++  - it: renders the default class"""
+with patch.dict(cases.__globals__, output=lambda *args: diff):
+    assert cases("old..new") == {
+        "packages/extra/seaweedfs/tests/public_access_class_test.yaml": [
+            "accepts a name ending in -public without its base", "refuses a pool named public"]}
+PY
+}
+
 @test "an adapted batch pick carries the shipped diff and only its settings are required" {
   cd "$BATS_TEST_TMPDIR"
   python3 - "$REPO_ROOT/hack/generate-changelog.py" <<'PY'

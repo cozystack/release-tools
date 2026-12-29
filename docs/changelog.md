@@ -22,6 +22,8 @@ A patch starts at the preceding patch. A minor starts at the preceding minor's .
 
 ### 4. Review the inventory
 
+Before saying a value is accepted or refused, check `validationCases` in `upgrade.json` and read the matching chart tests. Distinguish an exact name from a longer name ending in the same suffix. Omit an example if you cannot verify it.
+
 Read every `release_note` in full. The full PR body or direct commit message is in the file named by `source` beside the inventory, or in `body` for interactive use. Read the diffs listed under `documents` in `upgrade.json` for changes to upgrade instructions and search `templates.diff` for the rollout conditions. Check the final tree for later changes to the same fields, defaults and versions. Describe removals only for things present at the previous tag. For a minor, cross-check the preceding minor's patch changelogs for changes that landed under different PR numbers.
 
 Before writing entries, draft the upgrade section from every warning in the release notes. Spell out what happens to existing installations, including changes to certificate verification, where required Secrets must exist, and when switching modes can lose data. Never recommend a configuration change that requires migration without explaining the migration and the consequence of skipping it in the same bullet.
