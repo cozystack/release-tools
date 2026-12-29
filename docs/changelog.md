@@ -22,13 +22,13 @@ A patch starts at the preceding patch. A minor starts at the preceding minor's .
 
 ### 4. Review the inventory
 
-Read every `release_note` in full. The full PR body or direct commit message is in the file named by `source` beside the inventory, or in `body` for interactive use. Check the diff at the supplied commit, including every commit introduced by a merge. Check the final tree for later changes to the same fields, defaults and versions. Describe removals only for things present at the previous tag. For a minor, cross-check the preceding minor's patch changelogs for changes that landed under different PR numbers.
+Read every `release_note` in full. The full PR body or direct commit message is in the file named by `source` beside the inventory, or in `body` for interactive use. Read the diffs listed under `documents` in `upgrade.json` for changes to upgrade instructions and search `templates.diff` for the rollout conditions. Check the final tree for later changes to the same fields, defaults and versions. Describe removals only for things present at the previous tag. For a minor, cross-check the preceding minor's patch changelogs for changes that landed under different PR numbers.
 
 Before writing entries, draft the upgrade section from every warning in the release notes. Spell out what happens to existing installations, including changes to certificate verification, where required Secrets must exist, and when switching modes can lose data. Never recommend a configuration change that requires migration without explaining the migration and the consequence of skipping it in the same bullet.
 
 ### 5. Backports
 
-The inventory expands each batch into its originals and credits each original author. Use the diff on the release line for a pick that differs from its original. Read the batch's “Check these notes” section for such picks. Never add a separate entry for the batch or its individual cherry-picks.
+The inventory expands each batch into its originals and credits each original author. For every `changed_pick`, read the release-line diff at the end of its `source` file and the batch's “Check these notes” section in the linked batch file. Report only changes and upgrade steps that shipped. Never add a separate entry for the batch or its individual cherry-picks.
 
 ### 6. Related repositories
 

@@ -26,7 +26,15 @@ def release_note(body):
     return "\n".join(b.strip() for b in blocks if b.strip().lower() not in ("none", "n/a"))
 
 
-def changes(repo, *revisions, scratch, directory=".", batch=None, seen=None):
+def changed_picks(body):
+    # The batch record names original PRs, not the commits on the release line.
+    record = re.search(r"^```backport-batch\n(.+?)\n```", body.replace("\r\n", "\n"), re.M | re.S)
+    if not record:
+        return set()
+    return {str(n) for n in json.loads(record[1]).get("changed", [])}
+
+
+def changes(repo, *revisions, scratch, directory=".", batch=None, seen=None, changed=()):
     git = ("git", "-C", directory)
     history = output(*git, "log", "--first-parent", "--format=%H %s", *revisions).splitlines()
     if seen is None:
@@ -50,7 +58,11 @@ def changes(repo, *revisions, scratch, directory=".", batch=None, seen=None):
         if repo == "cozystack" and subject.startswith("fix(backport): batch"):
             if not number:
                 raise ValueError(f"Missing batch number in {subject}")
-            yield from changes(repo, f"{sha}^1..{sha}^2", scratch=scratch, batch=number, seen=seen)
+            body = output("gh", "pr", "view", number, "-R", "cozystack/cozystack",
+                          "--json", "body", "--jq", ".body")
+            (scratch / f"batch-{number}.md").write_text(body)
+            yield from changes(repo, f"{sha}^1..{sha}^2", scratch=scratch, batch=number,
+                               seen=seen, changed=changed_picks(body))
             continue
 
         if repo == "cozystack":
@@ -110,9 +122,18 @@ def changes(repo, *revisions, scratch, directory=".", batch=None, seen=None):
         profile = author.replace("app/", "apps/", 1)
         credit = f"([**@{author}**](https://github.com/{profile}) in {ref})"
         source = scratch / f"{repo}-{sha}.md"
+        note = release_note(body)
+        extra = {}
+        if number in changed:
+            diff = output(*git, "diff", "--no-color", f"{sha}^1", sha)
+            body += f"\n\n## Release-line diff (see batch-{batch}.md, Check these notes)\n\n{diff}"
+            # A setting from main can be absent on the release line.
+            added = "\n".join(line for line in diff.splitlines() if line.startswith("+"))
+            extra = {"changed_pick": f"batch-{batch}.md",
+                     "shipped_terms": [term for term in note_terms(note) if term in added]}
         source.write_text(body)
         yield {"repo": repo, "sha": sha, "subject": subject, "credit": credit,
-               "source": source.name, "release_note": release_note(body),
+               "source": source.name, "release_note": note, **extra,
                "paths": paths if repo == "cozystack" else []}
 
 
@@ -162,10 +183,11 @@ def upgrade_context(previous, upper, entries):
             if not path.endswith((".snap", "_test.go", ".bats")) and "/tests/" not in path:
                 touched[path].append(sha)
         note = item["release_note"]
-        if "!:" in item["subject"] or re.search(
+        if item.get("changed_pick") or "!:" in item["subject"] or re.search(
                 r"upgrade|upgrading|must\b|action required|migration|no longer|"
                 r"refus|before |already |existing |irrevers|lost\b|delet|rollout|restart", note, re.I):
-            warnings.append({"sha": sha, "subject": item["subject"], "note": note})
+            warnings.append({"sha": sha, "subject": item["subject"], "note": note,
+                             "changed_pick": item.get("changed_pick")})
     for item in entries:
         item.pop("paths", None)
     return {"targetVersions": [start, end], "migrations": migrations, "warnings": warnings,
@@ -178,6 +200,14 @@ def collect(version, upper, scratch):
     span = f"{previous}..{upper}"
     entries = list(changes("cozystack", span, scratch=scratch))
     upgrade = upgrade_context(previous, upper, entries)
+    documents = output("git", "diff", "--name-only", "-G^#+ .*([Uu]pgrad|[Mm]igrat)", span,
+                       "--", ":(glob)packages/*/*/README.md", ":(glob)docs/**/*.md",
+                       ":(exclude)docs/changelogs").splitlines()
+    upgrade["documents"] = {}
+    for index, path in enumerate(documents):
+        diff = scratch / f"upgrade-{index}.diff"
+        diff.write_text(output("git", "diff", "--no-color", span, "--", path))
+        upgrade["documents"][path] = diff.name
     start, end = [int(output("git", "log", "-1", "--format=%ct", tag))
                   for tag in (previous, upper)]
     tags = {}
@@ -218,22 +248,24 @@ def credits(line):
 def upgrade_terms(entries):
     # Keep migration warnings and the actual setting names in the operator checklist.
     for item in entries:
-        note = item["release_note"]
-        if item["repo"] != "cozystack":
-            continue
-        if "data migration" in note.lower():
-            yield "data migration"
-        # A reviewer can miss an override when the default upgrade path works.
-        for sentence in re.split(r"(?<=[.!?])\s+", note):
-            if re.search(r"\bbefore (?:the |you )?upgrad|\bto (?:go ahead|proceed)\b|"
-                         r"\bmust (?:now )?(?:set|add|configure|enable|disable)\b", sentence, re.I):
-                yield from re.findall(r"\b(?:[a-z][\w-]*\.)+[a-z]\w*[A-Z]\w*\b", sentence)
-        for clause in re.split(r"(?<=[.!?,;])\s+", note):
-            warning = re.search(r"must exist|turns? off certificate|skip certificate verification", clause, re.I)
-            if warning:
-                names = re.findall(r"\b[a-z]+[A-Z]\w*\b", clause[:warning.start()])
-                if names:
-                    yield names[-1]
+        if item["repo"] == "cozystack":
+            yield from item.get("shipped_terms", note_terms(item["release_note"]))
+
+
+def note_terms(note):
+    if "data migration" in note.lower():
+        yield "data migration"
+    # A reviewer can miss an override when the default upgrade path works.
+    for sentence in re.split(r"(?<=[.!?])\s+", note):
+        if re.search(r"\bbefore (?:the |you )?upgrad|\bto (?:go ahead|proceed)\b|"
+                     r"\bmust (?:now )?(?:set|add|configure|enable|disable)\b", sentence, re.I):
+            yield from re.findall(r"\b(?:[a-z][\w-]*\.)+[a-z]\w*[A-Z]\w*\b", sentence)
+    for clause in re.split(r"(?<=[.!?,;])\s+", note):
+        warning = re.search(r"must exist|turns? off certificate|skip certificate verification", clause, re.I)
+        if warning:
+            names = re.findall(r"\b[a-z]+[A-Z]\w*\b", clause[:warning.start()])
+            if names:
+                yield names[-1]
 
 
 def verify(path, version, facts):
@@ -305,6 +337,7 @@ def review_draft(path, scratch, deadline, attempt=0, previous=None):
     task = (
         "Independently review this changelog against the checked-out release. "
         "Check the upgrade section against all warnings and migrations in upgrade.json. "
+        "Read the documentation diffs in documents and the release-line diff in each changed_pick source. "
         "Follow shared paths to resolve superseded claims in EVERY section against the final code. "
         "Check existing deployments, manual overrides, exceptions by variant, loss of data, "
         "required steps before upgrading, restarts and unsupported claims. A warning still matters "
@@ -343,6 +376,9 @@ def main(version, upper, inventory):
         scratch = Path(tmp)
         if inventory:
             facts = collect(version, upper, scratch)
+            for path, name in facts["upgrade"]["documents"].items():
+                facts["upgrade"]["documents"][path] = (scratch / name).read_text()
+            facts["batches"] = {p.name: p.read_text() for p in scratch.glob("batch-*.md")}
             for item in facts["entries"]:
                 item["body"] = (scratch / item.pop("source")).read_text()
             print(json.dumps(facts, indent=2))

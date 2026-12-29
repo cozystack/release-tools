@@ -7,6 +7,47 @@ PRESERVE="$REPO_ROOT/hack/changelog-preserve.sh"
 VALIDATE="$REPO_ROOT/hack/validate-changelog.sh"
 SELECT="$REPO_ROOT/hack/select-changelog-source.sh"
 
+@test "an adapted batch pick carries the shipped diff and only its settings are required" {
+  cd "$BATS_TEST_TMPDIR"
+  python3 - "$REPO_ROOT/hack/generate-changelog.py" <<'PY'
+import json
+from pathlib import Path
+import runpy
+import sys
+from unittest.mock import patch
+
+generator = runpy.run_path(sys.argv[1])
+changes = generator["changes"]
+batch = '### Check these notes\r\n```backport-batch\r\n{"changed":[42]}\r\n```'
+note = "```release-note\nBefore upgrading set app.newValue and app.keptValue.\n```"
+
+def output(*args):
+    if args[0] == "gh":
+        if args[3] == "99":
+            return batch
+        return json.dumps({"author": {"login": "author"}, "body": note})
+    if "--merges" in args:
+        return ""
+    if "log" in args:
+        if args[-1] == "a^1..a^2":
+            return "b fix(app): update values (#42)"
+        return "a fix(backport): batch for release-1.8 (#99)"
+    if "--name-only" in args:
+        return "packages/apps/app/values.yaml"
+    if "diff" in args:
+        assert args[-2:] == ("b^1", "b")
+        return "-app.newValue\n+app.keptValue"
+    raise AssertionError(args)
+
+with patch.dict(changes.__globals__, output=output):
+    entries = list(changes("cozystack", "older..newer", scratch=Path(".")))
+entry, = entries
+assert Path(entry["changed_pick"]).read_bytes() == batch.encode()
+assert "+app.keptValue" in Path(entry["source"]).read_text()
+assert list(generator["upgrade_terms"](entries)) == ["app.keptValue"]
+PY
+}
+
 @test "generator rechecks corrections and rejects unresolved findings" {
   cd "$BATS_TEST_TMPDIR"
   python3 - "$REPO_ROOT/hack/generate-changelog.py" <<'PY'
