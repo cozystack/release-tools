@@ -35,7 +35,7 @@ runs:
     - name: Install Copilot CLI
       if: inputs.version != ''
       shell: bash
-      run: npm install --global @github/copilot@1.0.129
+      run: npm ci --prefix "$GITHUB_ACTION_PATH" --ignore-scripts --no-audit --no-fund
 
     - name: Generate and verify the draft
       if: inputs.version != ''
@@ -46,4 +46,6 @@ runs:
         UPPER: ${{ inputs.upper }}
         GH_TOKEN: ${{ inputs.read-token }}
         COPILOT_GITHUB_TOKEN: ${{ inputs.copilot-token }}
-      run: python3 "$TOOLS/hack/generate-changelog.py" "$VERSION" "$UPPER"
+      run: |
+        export PATH="$GITHUB_ACTION_PATH/node_modules/.bin:$PATH"
+        python3 "$TOOLS/hack/generate-changelog.py" "$VERSION" "$UPPER"
