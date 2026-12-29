@@ -10,7 +10,8 @@ A patch release includes bugfixes for code that shipped in the corresponding min
 # Exits 1 and prints the URLs while a pull request the rules take is not on
 # the line, including one only on the open batch PR, which the cut would not
 # carry; see cmd/backport-batch/README.md. Run it in a cozystack worktree.
-GOBIN="$PWD" go install github.com/cozystack/release-tools/cmd/backport-batch@v0.2.0
+pin=$(git show origin/main:.github/workflows/backport-batch.yaml | sed -n 's|.*actions/batch@\([0-9a-f]\{40\}\).*|\1|p')
+GOBIN="$PWD" go install github.com/cozystack/release-tools/cmd/backport-batch@"$pin"
 go build ./cmd/api-gate
 BACKPORT_BATCH_API_GATE="$PWD/api-gate" ./backport-batch check --line release-X.Y --cut
 ```
