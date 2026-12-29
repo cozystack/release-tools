@@ -59,11 +59,62 @@ def output(*args):
     raise AssertionError(args)
 
 with patch.dict(changes.__globals__, output=output):
-    entries = list(changes("cozystack", "older..newer", scratch=Path(".")))
+    entries = list(changes("older..newer", scratch=Path(".")))
 entry, = entries
 assert Path(entry["changed_pick"]).read_bytes() == batch.encode()
 assert "+app.keptValue" in Path(entry["source"]).read_text()
 assert list(generator["upgrade_terms"](entries)) == ["app.keptValue"]
+PY
+}
+
+@test "inventory only uses the Cozystack tag range" {
+  python3 - "$REPO_ROOT/hack/generate-changelog.py" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+from unittest.mock import patch
+
+collect = runpy.run_path(sys.argv[1])["collect"]
+def output(*args):
+    if "--format=%ct" in args:
+        return "123"
+    assert args[0] == "git" and ("log" in args or "diff" in args), args
+    assert "v1.8.0..v1.8.1-rc.1" in args, args
+    return ""
+
+with patch.dict(collect.__globals__, output=output, upgrade_context=lambda *a: {},
+                chart_changes=lambda *a: []):
+    data = collect("1.8.1", "v1.8.1-rc.1", Path("."))
+    assert data["entries"] == []
+    assert "tags" not in data
+PY
+}
+
+@test "writer and reviewer inherit defaults and pass overrides to Copilot" {
+  python3 - "$REPO_ROOT/hack/generate-changelog.py" <<'PY'
+from pathlib import Path
+import os
+import runpy
+import sys
+import time
+from unittest.mock import patch
+
+call = runpy.run_path(sys.argv[1])["copilot"]
+def check(model, effort, review=False):
+    with patch("subprocess.run") as run:
+        call("prompt", Path("result"), time.monotonic() + 10, review=review)
+        args = run.call_args.args[0]
+        assert args[1:5] == ["--model", model, "--reasoning-effort", effort]
+        assert ("edit" in args) != review
+
+with patch.dict(os.environ, CHANGELOG_MODEL="", CHANGELOG_REASONING_EFFORT=" ",
+                CHANGELOG_REVIEW_MODEL="", CHANGELOG_REVIEW_REASONING_EFFORT=""):
+    check("claude-opus-5.6", "high")
+    os.environ.update(CHANGELOG_MODEL="writer", CHANGELOG_REASONING_EFFORT="medium")
+    check("writer", "medium", True)
+    os.environ.update(CHANGELOG_REVIEW_MODEL="reviewer", CHANGELOG_REVIEW_REASONING_EFFORT="low")
+    check("reviewer", "low", True)
+    check("writer", "medium")
 PY
 }
 
@@ -109,16 +160,29 @@ def command(args, **kwargs):
 with patch.dict(generate.__globals__, collect=collect, copilot=copilot,
                 output=lambda *args: "same-sha"), patch("subprocess.run", command):
     reports = iter([[], []])
-    generate("1.8.1", "v1.8.1-rc.1", False)
-    assert path.read_text() == draft
+    debug = Path("success")
+    generate("1.8.1", "v1.8.1-rc.1", False, debug)
+    assert path.read_text() == (debug / "final.md").read_text() == draft
+    assert (debug / "draft.md").read_text() != draft
+    assert (debug / "revision-1.md").read_text() == draft
+    assert json.loads((debug / "metadata.json").read_text())["status"] == "passed"
+    for name in ("inventory/release.json", "inventory/upgrade.json", "inventory/templates.diff",
+                 "prompts/generate.md", "prompts/review.md", "prompts/correct-1.md",
+                 "prompts/recheck-1.md", "review.json", "corrections-1.json", "recheck-1.json"):
+        assert (debug / name).is_file(), name
     path.unlink()
     reports = iter([["missing upgrade warning"]] * 4)
     try:
-        generate("1.8.1", "v1.8.1-rc.1", False)
+        generate("1.8.1", "v1.8.1-rc.1", False, "failed")
     except SystemExit as exc:
         assert "still fails verification" in str(exc)
     else:
         raise AssertionError("an unresolved review passed")
+    meta = json.loads(Path("failed/metadata.json").read_text())
+    assert meta["status"] == "failed" and "verification" in meta["reason"]
+    assert meta["phases"][-1]["findings"] == 1
+    assert Path("failed/recheck-3.json").is_file()
+    assert not Path("failed/final.md").exists()
 PY
 }
 
@@ -575,4 +639,39 @@ EOF
     "$REPO_ROOT/hack/validate-changelog.sh" "$tmp/near.md" 1.5.1 2>&1 >/dev/null | sed 's/^/    /' >&2
     exit 1
   }
+}
+
+@test "diagnostics keep a partial draft on timeout without credentials or sibling files" {
+  cd "$BATS_TEST_TMPDIR"
+  python3 - "$REPO_ROOT/hack/generate-changelog.py" <<'PY'
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+from unittest.mock import patch
+
+debug_class = runpy.run_path(sys.argv[1])["Diagnostics"]
+def timeout(prompt, destination, deadline, *, review):
+    destination.write_text("partial sample-secret")
+    raise subprocess.TimeoutExpired(["copilot", "private-argument"], 1)
+
+with patch.dict(os.environ, GH_TOKEN="sample-secret"), patch.dict(debug_class.run.__globals__, copilot=timeout):
+    root = Path("archive")
+    debug = debug_class(root, "1.8.1", "v1.8.1")
+    try:
+        with debug.phase("draft"):
+            debug.run("generate", "prompt", Path("result"), 1, snapshot="draft.md")
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise AssertionError("timeout swallowed")
+    Path("link").symlink_to("result")
+    debug.copy(Path("link"), "link")
+    assert not (root / "link").exists()
+    assert (root / "draft.md").read_text() == "partial [redacted]"
+    assert json.loads((root / "metadata.json").read_text())["reason"] == "TimeoutExpired"
+    assert "private-argument" not in (root / "metadata.json").read_text()
+PY
 }

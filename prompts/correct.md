@@ -1,0 +1,1 @@
+Correct the draft using $feedback. Apply only verified fixes, preserving all other entries and credits. Prefer removing unsupported advice over adding a recovery procedure. Use templates.diff for comparisons. Qualify claims you cannot prove.

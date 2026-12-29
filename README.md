@@ -4,7 +4,7 @@ Release tooling for [cozystack/cozystack](https://github.com/cozystack/cozystack
 - [`cmd/backport-batch`](cmd/backport-batch/README.md) builds the automatic backport batch for a release line and gates a patch cut on it, by the rules of cozystack's [backport policy](https://github.com/cozystack/cozystack/blob/main/docs/release/backports.md).
 - [`docs/backport-tasks`](docs/backport-tasks/README.md) are the maintainer tasks a batch leaves: resolving a deferred conflict, a failed batch CI. [`docs/backport-mechanics.md`](docs/backport-mechanics.md) explains the batch's mechanics.
 
-- [Changelog generation](docs/changelog.md) describes how to turn a release inventory into a draft. The [generator](hack/generate-changelog.py) collects the inventory and checks the draft against it. A separate Copilot session reviews upgrade instructions against the shipped files.
+- [Changelog generation](docs/changelog.md) covers the Cozystack inventory, [model settings](docs/changelog.md#model-settings) and [diagnostics](docs/changelog.md#diagnostics). The [generator](hack/generate-changelog.py) collects the inventory and checks the draft against it. A separate Copilot session reviews upgrade instructions against the shipped files.
 
 ## How cozystack uses it
 
