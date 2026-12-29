@@ -1,0 +1,49 @@
+name: Cozystack changelog
+description: Expose the changelog helpers and optionally generate a reviewed draft in a Cozystack checkout.
+inputs:
+  version:
+    description: Stable X.Y.Z. Omit to use the helpers without installing Copilot.
+    required: false
+    default: ''
+  upper:
+    description: Checked-out tag, vX.Y.Z or vX.Y.Z-rc.N. Required for generation.
+    required: false
+    default: ''
+  read-token:
+    description: Read-only GitHub token for collecting release data.
+    required: false
+  copilot-token:
+    description: Copilot CLI credential for generation.
+    required: false
+outputs:
+  root:
+    description: Absolute path to this release-tools checkout.
+    value: ${{ steps.tools.outputs.root }}
+runs:
+  using: composite
+  steps:
+    - id: tools
+      shell: bash
+      run: echo "root=$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      if: inputs.version != ''
+      with:
+        node-version: 22
+        package-manager-cache: false
+
+    - name: Install Copilot CLI
+      if: inputs.version != ''
+      shell: bash
+      run: npm install --global @github/copilot@1.0.129
+
+    - name: Generate and verify the draft
+      if: inputs.version != ''
+      shell: bash
+      env:
+        TOOLS: ${{ steps.tools.outputs.root }}
+        VERSION: ${{ inputs.version }}
+        UPPER: ${{ inputs.upper }}
+        GH_TOKEN: ${{ inputs.read-token }}
+        COPILOT_GITHUB_TOKEN: ${{ inputs.copilot-token }}
+      run: python3 "$TOOLS/hack/generate-changelog.py" "$VERSION" "$UPPER"
