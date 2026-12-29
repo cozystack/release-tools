@@ -5,7 +5,7 @@ Builds the automatic backport batch for a release line and gates a patch cut on 
 ## Usage
 
 ```bash
-GOBIN="$PWD" go install github.com/cozystack/release-tools/cmd/backport-batch@v0.2.0   # in a cozystack worktree
+GOBIN="$PWD" go install github.com/cozystack/release-tools/cmd/backport-batch@v0.3.0   # in a cozystack worktree
 ./backport-batch run   --line release-1.7 [--onto SHA] [--date YYYY-MM-DD] [--no-workflow-files] [--push] [--policy REF]
 ./backport-batch run   --line release-1.7 --continue [--no-workflow-files] [--push] [--policy REF]
 ./backport-batch run   --line release-1.7 --defer 4321[,4322] --reason "fails the e2e of the app" [--push] [--policy REF]

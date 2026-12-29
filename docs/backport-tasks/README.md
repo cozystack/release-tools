@@ -23,7 +23,7 @@ Install it, and build cozystack's `api-gate` from `main`, in a clean worktree of
 git fetch origin
 git worktree add --detach ../backport-task origin/main
 cd ../backport-task
-GOBIN=/tmp go install github.com/cozystack/release-tools/cmd/backport-batch@v0.2.0
+GOBIN=/tmp go install github.com/cozystack/release-tools/cmd/backport-batch@v0.3.0
 go build -o /tmp/api-gate ./cmd/api-gate
 export BACKPORT_BATCH_API_GATE=/tmp/api-gate
 ```
