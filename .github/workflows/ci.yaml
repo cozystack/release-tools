@@ -89,7 +89,17 @@ jobs:
           test "$(git -C "$src" rev-parse HEAD)" = "$BATS_COMMIT"
           sudo "$src/install.sh" /usr/local
           bats --version | grep -qx "Bats $BATS_VERSION"
+      - name: Check out shipped changelogs for validator tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cozystack/cozystack
+          ref: main
+          path: .cozystack
+          sparse-checkout: docs/changelogs
+          persist-credentials: false
       - run: bats hack/
+        env:
+          COZYSTACK_DIR: ${{ github.workspace }}/.cozystack
 
   zizmor:
     name: Audit workflows
